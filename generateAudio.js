@@ -10,6 +10,7 @@
  *     --nameColumn English \
  *     --output output
  *     [--fallbackColumn "Urdu transliteration"]
+ *     [--delay 1000]
  *
  * Environment overrides:
  *   AZURE_TTS_KEY     Azure Speech resource key
@@ -27,8 +28,13 @@ const fetch = globalThis.fetch || ((...args) => import('node-fetch').then(({ def
 const DEFAULT_VOICE = 'ur-PK-AsadNeural';
 const DEFAULT_AUDIO_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
 const DEFAULT_FALLBACK_COLUMN = 'Urdu transliteration';
+const DEFAULT_DELAY_MS = 0;
 
 const args = parseArgs(process.argv.slice(2));
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function main() {
   const csvPath = path.resolve(args.csv || 'Urdu.csv');
@@ -38,6 +44,7 @@ async function main() {
   const voice = args.voice || DEFAULT_VOICE;
   const audioFormat = args.format || DEFAULT_AUDIO_FORMAT;
   const fallbackColumn = args.fallbackColumn || DEFAULT_FALLBACK_COLUMN;
+  const delayMs = parseInt(args.delay || DEFAULT_DELAY_MS, 10);
 
   const speechKey = process.env.AZURE_TTS_KEY || args.key || '.....';
   const speechRegion = process.env.AZURE_TTS_REGION || args.region || 'uksouth';
@@ -66,6 +73,10 @@ async function main() {
   ensure(rows.length > 0, 'CSV rows are empty after parsing.');
 
   await fsp.mkdir(outputDir, { recursive: true });
+
+  if (delayMs > 0) {
+    console.log(`Rate limiting enabled: ${delayMs}ms delay between requests`);
+  }
 
   const usedNames = new Map();
   let processed = 0;
@@ -110,9 +121,19 @@ async function main() {
       } else {
         console.log(`✔︎ Saved ${outputPath}`);
       }
+
+      // Rate limiting: wait before next request
+      if (delayMs > 0 && i < rows.length - 1) {
+        await sleep(delayMs);
+      }
     } catch (error) {
       console.error(`✖ Failed row ${i + 1} (${fileName}): ${error.message}`);
       issues.push({ row: i + 1, fileName, reason: error.message });
+
+      // Rate limiting: wait before next request even on error
+      if (delayMs > 0 && i < rows.length - 1) {
+        await sleep(delayMs);
+      }
     }
   }
 
